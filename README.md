@@ -12,11 +12,10 @@ Pure TypeScript, no dependencies, no build step. Node 22 runs `node /bot/main.ts
 
 ## Input / output format
 
-> **Caveat:** this format is inferred from the bounty brief and the standard make.fun `program/v1` conventions (same shape as the Rubik's-cube bounty). The official kit's `generate.mjs` header was not read, so **verify the exact format against the kit before submitting** — in particular the puzzle.txt layout and the output file name/location.
+Verified against the official kit (downloaded 2026-12-03): the generator header (`program/generator/subject/generate.mjs`), the checker (`program/scorer/checker/check.mjs`), the scorer (`program/scorer/score.ts`) and the starter (`starter/main.ts`).
 
-- **Input.** The grader mounts the instances read-only at `$MAKEFUN_INPUT_DIR` (default `/input`). The solver walks the directory and reads every `puzzle.txt` it finds (`puzzle.txt` files first, then any other `.txt` file), in sorted path order.
-- **puzzle.txt layout.** First line: `W H` (width, height). Then H lines of row clues (top to bottom), then W lines of column clues (left to right). Each clue line is a space- or comma-separated list of block lengths; `0` or a blank line means an empty clue (no filled cells in that line).
-- **Output.** One answer grid per instance, in input order, to stdout and to `$MAKEFUN_OUTPUT_DIR/solution.txt` (default `/output`). Each grid is H lines of W characters: `#` = filled, `.` = empty. Grids are separated by a blank line, and the output ends with a trailing newline.
+- **Input.** The grader mounts the instances read-only at `$MAKEFUN_INPUT_DIR` (default `/input`), one subdirectory per instance (`i001`, `i002`, …, `i010`), each holding a `puzzle.txt`. First line: `W H` (width, height). Then H lines of row clues (top to bottom), then W lines of column clues (left to right). Each clue line is a space-separated list of block lengths; `0` means an empty clue (no filled cells in that line). The solver also accepts comma-separated integers and a blank line for an empty clue.
+- **Output.** One answer grid per instance, written to `$MAKEFUN_OUTPUT_DIR/<id>/solution.txt` (e.g. `/output/i001/solution.txt`), each file mode 0644, each directory 0755. Each grid is H lines of W characters: `#` = filled, `.` = empty, a newline after each line. The same grids are also printed to stdout, separated by a blank line. Scoring is all-or-nothing per puzzle: a grid satisfying every clue earns 1,000 points, any other grid earns 0; there is no partial credit and no time term.
 
 ## Running
 
@@ -28,14 +27,12 @@ Set `MAKEFUN_INPUT_DIR` / `MAKEFUN_OUTPUT_DIR` to override the default `/input` 
 
 ## Self-test results
 
-Test puzzles were generated locally (plant a random grid, compute clues, keep only puzzles line solving alone cannot finish), matching the stated distribution: 2 of 15–25 a side, 2 of 20–30, 2 of 40–50, 4 of 60–70.
+Scored with the kit's own checker (`program/scorer/checker/check.mjs`) on the kit's practice set (10 puzzles, the real distribution and densities).
 
-- Seed 12345: 3/10 solved (all answers verified against every clue), total 29.7s.
-- Seed 777: 3/10 solved (all answers verified), total 29.4s.
-- Easy puzzles solve in 1–23 search nodes (milliseconds); hard random planted puzzles at 35–65% density exhaust the node budget and return a best-effort grid. All runs are deterministic (two runs produce identical bytes).
+- **Practice set: 5/10 solved, score 500,000 / 1,000,000** (solved i001, i002, i003, i004, i006; the four 60–70 puzzles and one 44×43 fail). Total runtime 17s for the set, well inside the 60s wall. Two runs produce identical bytes (deterministic).
+- **House baseline (line-guess 1.0.0) on the same practice set: 2/10, score 200,000.** Our solver beats the baseline by 300,000 on the practice set. A reward needs a score strictly above the baseline, so this entry clears that bar on the practice set; the final set is a new draw and can be harder.
 - The line solver itself is exact: 3000 random small lines checked against brute force, 0 mismatches.
-
-So on uniformly random planted grids the solver is fast and correct on the easy/medium share, and fails fast (rather than blowing the 60s wall) on the hard share. If the real generator plants grids with more structure than uniform random, the solve rate should be higher.
+- Larger search budgets were tried and reverted: they did not solve any additional practice puzzle but pushed the runtime past 112s, over the 60s wall. The hard puzzles need a better search heuristic, not more nodes.
 
 ## Repository
 
