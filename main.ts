@@ -10,22 +10,21 @@
 // 2 = empty); the line solver runs in O(n * k) per line.
 //
 // Input:  the grader places the drawn instances read-only at
-//   $MAKEFUN_INPUT_DIR (default /input). Each instance is a puzzle.txt
-//   holding its width and height, then the block lengths of every row,
-//   top to bottom, and of every column, left to right. The program is
-//   defensive about layout: it reads every puzzle.txt it finds under the
-//   input directory (files named puzzle.txt first, then any .txt file),
-//   in sorted path order, and parses width/height plus row clues then
-//   column clues, accepting space- or comma-separated integers, with 0
-//   or a blank line meaning an empty clue.
+//   $MAKEFUN_INPUT_DIR (default /input), one subdirectory per instance
+//   (i001, i002, ...), each holding a puzzle.txt: "<width> <height>",
+//   then one line of block lengths a row, top to bottom, and one a
+//   column, left to right, the lengths separated by one space and an
+//   empty line's clue "0" (kit: generator/subject/generate.mjs header).
+//   The program is defensive about layout: it reads every puzzle.txt
+//   it finds under the input directory (files named puzzle.txt first,
+//   then any .txt file), in sorted path order.
 // Output: one solved grid per instance, in input order: H lines of W
-//   characters, '#' = filled, '.' = empty, grids separated by a blank
-//   line. Written to stdout and to $MAKEFUN_OUTPUT_DIR/solution.txt
-//   (default /output/solution.txt).
-//   NOTE (format assumption): the kit's generate.mjs header was not
-//   available to verify against, so puzzle.txt parsing and the '#'/'.'
-//   answer format follow the bounty brief plus the standard nonogram
-//   text conventions. Verify against the kit before submitting.
+//   characters, '#' = filled, '.' = empty, a newline after each line.
+//   Written to stdout (grids separated by a blank line) and, per the
+//   kit's starter (starter/main.ts) and scorer (program/scorer/score.ts),
+//   to $MAKEFUN_OUTPUT_DIR/<id>/solution.txt for each instance id
+//   (i001, i002, ...), each file mode 0644, each directory 0755, so the
+//   grader can read them as another user. Verified against the kit.
 //
 // Time budget: one wall across all ten puzzles, at most 60 seconds.
 // The search is node-budgeted (deterministic); budgets are sized by
@@ -569,9 +568,12 @@ export function gridToString(grid: Uint8Array, W: number, H: number): string {
 // Input / output. The grader mounts the instances read-only at
 // $MAKEFUN_INPUT_DIR and gives the program a writable $MAKEFUN_OUTPUT_DIR.
 // Reads every puzzle.txt it finds under the input directory (files named
-// puzzle.txt first, then any .txt file), in sorted path order. Answers go
-// to stdout (one grid per instance, blank line between grids, in input
-// order) and to $MAKEFUN_OUTPUT_DIR/solution.txt.
+// puzzle.txt first, then any .txt file), in sorted path order. Each puzzle
+// carries its instance id: the subdirectory name under the input directory
+// (i001, i002, ... in the real layout); a puzzle file sitting directly in
+// the input directory gets a synthesised id (i001, i002, ...) in order.
+// Answers go to stdout (one grid per instance, blank line between grids,
+// in input order) and to $MAKEFUN_OUTPUT_DIR/<id>/solution.txt per instance.
 // ---------------------------------------------------------------------------
 const INPUT_DIR = process.env.MAKEFUN_INPUT_DIR ?? "/input";
 const OUTPUT_DIR = process.env.MAKEFUN_OUTPUT_DIR ?? "/output";
@@ -591,8 +593,14 @@ function walkFiles(dir: string, out: string[]): void {
   }
 }
 
-function collectPuzzles(): Puzzle[] {
-  const puzzles: Puzzle[] = [];
+/** One puzzle together with its instance id (the output subdirectory). */
+interface Instance {
+  id: string;
+  puzzle: Puzzle;
+}
+
+function collectPuzzles(): Instance[] {
+  const instances: Instance[] = [];
   const files: string[] = [];
   walkFiles(INPUT_DIR, files);
   files.sort();
@@ -600,6 +608,7 @@ function collectPuzzles(): Puzzle[] {
     ...files.filter((f) => path.basename(f).toLowerCase() === "puzzle.txt"),
     ...files.filter((f) => path.basename(f).toLowerCase() !== "puzzle.txt"),
   ];
+  let flatCount = 0;
   for (const file of ordered) {
     let text = "";
     try {
@@ -608,26 +617,53 @@ function collectPuzzles(): Puzzle[] {
       continue;
     }
     const p = parsePuzzle(text);
-    if (p !== null) puzzles.push(p);
+    if (p === null) continue;
+    // Instance id: the immediate subdirectory under the input directory
+    // (i001, ...); a flat file gets a synthesised id in order.
+    const rel = path.relative(INPUT_DIR, file);
+    const parts = rel.split(path.sep);
+    let id: string;
+    if (parts.length > 1 && parts[0] !== "") {
+      id = parts[0];
+    } else {
+      flatCount += 1;
+      id = "i" + String(flatCount).padStart(3, "0");
+    }
+    instances.push({ id, puzzle: p });
   }
-  return puzzles;
+  return instances;
 }
 
 function main(): void {
-  const puzzles = collectPuzzles();
+  const instances = collectPuzzles();
   const answers: string[] = [];
-  for (const p of puzzles) {
-    const { grid } = solvePuzzle(p);
-    answers.push(gridToString(grid, p.W, p.H));
+  for (const { id, puzzle } of instances) {
+    const { grid } = solvePuzzle(puzzle);
+    const text = gridToString(grid, puzzle.W, puzzle.H);
+    answers.push(text);
+    // Per-instance answer file, as the kit's starter and scorer expect:
+    // $MAKEFUN_OUTPUT_DIR/<id>/solution.txt, mode 0644, dir 0755.
+    try {
+      const dir = path.join(OUTPUT_DIR, id);
+      fs.mkdirSync(dir, { recursive: true });
+      try {
+        fs.chmodSync(dir, 0o755);
+      } catch {
+        // Non-fatal: mkdir already made it with the default mode.
+      }
+      const file = path.join(dir, "solution.txt");
+      fs.writeFileSync(file, text, "utf-8");
+      try {
+        fs.chmodSync(file, 0o644);
+      } catch {
+        // Non-fatal: the file was written with the default mode.
+      }
+    } catch {
+      // The output directory may be unavailable; stdout is the fallback.
+    }
   }
   const out = answers.length > 0 ? answers.join("\n\n") + "\n" : "";
   process.stdout.write(out);
-  try {
-    fs.mkdirSync(OUTPUT_DIR, { recursive: true });
-    fs.writeFileSync(path.join(OUTPUT_DIR, "solution.txt"), out, "utf-8");
-  } catch {
-    // The output directory may be unavailable; stdout is the primary channel.
-  }
 }
 
 // Run main only when executed directly (so tests can import the solver).
