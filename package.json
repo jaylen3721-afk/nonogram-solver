@@ -1,0 +1,1 @@
+{"description":"Nonogram solver for make.fun bounty: exact line solving by DP + backtracking search.","license":"MIT","main":"main.ts","name":"nonogram-solver","scripts":{"start":"node main.ts"},"type":"module","version":"1.0.0"}
